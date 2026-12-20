@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en" data-view="plain">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACRA: Re-encoding Colours for Colour-Blind Readers</title>
+<meta name="description" content="Case study of ACRA, a four-person thesis that finds red-green colour clashes in images and moves them apart for colour-blind readers. Includes the honest detector score (0.675 mAP50 on a clean split) and how a leaking test set was found.">
+<style>
+  /* Self-hosted (SIL OFL, fonts/OFL.txt): no request to Google Fonts. */
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: swap;
+    src: url("case-study/fonts/schibsted-grotesk-latin-400-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 500; font-display: swap;
+    src: url("case-study/fonts/schibsted-grotesk-latin-500-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Newsreader"; font-style: italic; font-weight: 400; font-display: swap;
+    src: url("case-study/fonts/newsreader-latin-400-italic.woff2") format("woff2"); }
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 600; font-display: swap;
+    src: url("case-study/fonts/schibsted-grotesk-latin-600-normal.woff2") format("woff2"); }
+  @font-face { font-family: "Sora"; font-weight: 700; font-display: swap;
+    src: url("case-study/fonts/sora-latin-700-normal.woff2") format("woff2"); } /* logo only, SIL OFL */
+  @font-face { font-family: "Schibsted Grotesk"; font-weight: 700; font-display: swap;
+    src: url("case-study/fonts/schibsted-grotesk-latin-700-normal.woff2") format("woff2"); }
+  /* ============================================================
+     LIITLLM: visual identity
+
+     The subject is two languages inside one sentence, so the page
+     is built on a pair, not a spectrum. Every hue is one of three:
+
+       clay   = Tagalog, the matrix language, the grammar
+       tide   = English, the words borrowed into it
+       switch = where they meet: the code-switch itself, and
+                anything the reader can touch
+       ash    = failure, and what the model cannot do
+
+     Nothing else gets a colour. Where clay and tide sit next to
+     each other on the page, that adjacency IS the argument.
+
+     Typeset in humanist sans with a heavy display cut. Munti used
+     monospace as its display face because its subject was tokens;
+     this project's subject is register, how people actually write
+    , so the page is set the way writing is set, and monospace is
+     demoted back to what it is: the face for numbers and code.
+     ============================================================ */
+  :root {
+    color-scheme: light;
+    --paper: #f5f5f4; --card: #fafaf9; --sunk: #e7e5e4;
+    --ink: #1c1917; --ink-2: #57534e; --ink-3: #6b645f;
+    --rule: #d6d3d1; --rule-2: #a8a29e;
+    --proj: #7d3a99; --tide: #808080; --switch: #000000;
+    --ash: #7d3a99; --good: #000000; --track: #ececec;
+    --proj-w: #efe2f5; --tide-w: #ececec; --sw-w: #e5e5e5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+    --paper: #000000; --card: #141414; --sunk: #1c1c1c;
+    --ink: #ffffff; --ink-2: #c8c8c8; --ink-3: #8f8f8f;
+    --rule: #262626; --rule-2: #3a3a3a;
+    --proj: #cf9be6; --tide: #8a8a8a; --switch: #ffffff;
+    --ash: #cf9be6; --good: #ffffff; --track: #222222;
+    --proj-w: #2e1a3a; --tide-w: #262626; --sw-w: #262626;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #000000; --card: #141414; --sunk: #1c1c1c;
+    --ink: #ffffff; --ink-2: #c8c8c8; --ink-3: #8f8f8f;
+    --rule: #262626; --rule-2: #3a3a3a;
+    --proj: #cf9be6; --tide: #8a8a8a; --switch: #ffffff;
+    --ash: #cf9be6; --good: #ffffff; --track: #222222;
+    --proj-w: #2e1a3a; --tide-w: #262626; --sw-w: #262626;
+  }
+
+  :root {
+    --sans: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: var(--sans); font-size: 16.5px; line-height: 1.66;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 800px; margin: 0 auto; padding: 0 26px; }
+  @media (max-width: 560px) { .wrap { padding: 0 17px; } }
+
+  a { color: var(--switch); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible, [contenteditable]:focus-visible {
+    outline: 2px solid var(--switch); outline-offset: 2px; border-radius: 3px;
+  }
+
+  /* ---------------- sticky bar ---------------- */
+  .bar {
+    position: sticky; top: 0; z-index: 40;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--rule);
+  }
+  .bar .wrap { display: flex; align-items: center; gap: 12px; height: 54px; }
+  .brand {
+    font-weight: 800; letter-spacing: -.02em; margin-right: auto;
+    font-size: 15.5px;
+  }
+  .brand span { color: var(--switch); }
+  .seg {
+    display: inline-flex; border: 1px solid var(--rule-2); border-radius: 999px;
+    overflow: hidden; background: var(--card);
+  }
+  .seg button {
+    font: inherit; font-size: 12.5px; font-weight: 600;
+    padding: 5px 12px; border: 0; background: transparent; color: var(--ink-3);
+    cursor: pointer; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .iconbtn {
+    font: inherit; width: 32px; height: 32px; border-radius: 999px;
+    border: 1px solid var(--rule-2); background: var(--card); color: var(--ink-2);
+    cursor: pointer; line-height: 1;
+  }
+  @media (max-width: 480px) { .seg button { padding: 5px 9px; font-size: 11.5px; } }
+
+  /* ---------------- type ---------------- */
+  h1 {
+    font-size: clamp(30px, 6.2vw, 47px); line-height: 1.06;
+    letter-spacing: -.033em; font-weight: 830; margin: 0 0 14px;
+  }
+  h2 {
+    font-size: clamp(21px, 3.4vw, 27px); line-height: 1.2;
+    letter-spacing: -.022em; font-weight: 780; margin: 0 0 16px;
+  }
+  h3 {
+    font-size: 16px; font-weight: 730; letter-spacing: -.008em;
+    margin: 32px 0 8px;
+  }
+  p { margin: 0 0 16px; }
+  .kicker {
+    font-family: var(--mono); font-size: 11px; font-weight: 600;
+    letter-spacing: .15em; text-transform: uppercase; color: var(--ink-3);
+    margin: 0 0 8px;
+  }
+  .lede { font-size: 18.5px; color: var(--ink-2); }
+  section { padding: 64px 0; border-top: 1px solid var(--rule); }
+  @media (max-width: 620px) { section { padding: 48px 0; } }
+  section:first-of-type { border-top: 0; }
+  .muted { color: var(--ink-3); }
+  .small { font-size: 14px; }
+  b, strong { font-weight: 700; }
+
+  /* ---------------- hero ---------------- */
+  .hero { padding: 64px 0 48px; }
+
+  /* ---------------- blocks ---------------- */
+  .card {
+    background: var(--card); border: 1px solid var(--rule-2);
+    border-radius: 12px; padding: 16px 24px; margin: 24px 0;
+  }
+  .note {
+    border-left: 3px solid var(--switch); background: var(--card);
+    padding: 16px 24px; margin: 24px 0; border-radius: 0 8px 8px 0;
+  }
+  .note.warn { border-left-color: var(--ash); }
+  .note .kicker { color: var(--switch); }
+  .note.warn .kicker { color: var(--ash); }
+
+  table { width: 100%; border-collapse: collapse; margin: 24px 0; font-size: 14.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--rule); }
+  th { font-family: var(--mono); font-size: 11px; letter-spacing: .08em;
+       text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+  td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .tw { overflow-x: auto; }
+
+  code {
+    font-family: var(--mono); font-size: .88em;
+    background: var(--sunk); padding: 1.5px 5px; border-radius: 4px;
+  }
+  pre {
+    font-family: var(--mono); font-size: 13px; line-height: 1.6;
+    background: var(--card); border: 1px solid var(--rule-2);
+    border-radius: 10px; padding: 14px 16px; overflow-x: auto;
+  }
+  pre code { background: none; padding: 0; }
+
+  blockquote {
+    margin: 0 0 16px; padding: 12px 16px; border-radius: 0 8px 8px 0;
+    background: var(--card); border-left: 3px solid var(--rule-2);
+    font-size: 15.5px;
+  }
+    font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+    display: block; margin-bottom: 6px;
+  }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 620px) { .two { grid-template-columns: 1fr; } }
+
+  }
+
+  figure { margin: 32px 0; }
+  figcaption { font-size: 13px; color: var(--ink-3); margin-top: 9px; }
+  svg { display: block; max-width: 100%; height: auto; }
+  }
+
+  ul { margin: 0 0 15px; padding-left: 21px; }
+  li { margin-bottom: 7px; }
+
+  footer { padding: 40px 0 64px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 14px; }
+
+  /* ---------------- plain / technical ---------------- */
+  [data-mode] { display: none; }
+  html[data-view="plain"] [data-mode="plain"],
+  html[data-view="expert"] [data-mode="expert"] { display: block; }
+  html[data-view="plain"] span[data-mode="plain"],
+  html[data-view="expert"] span[data-mode="expert"] { display: inline; }
+  html[data-view="plain"] li[data-mode="plain"],
+  html[data-view="expert"] li[data-mode="expert"] { display: list-item; }
+
+
+  .kicker {
+    font-family: var(--sans); font-size: 13.5px; font-weight: 600;
+    letter-spacing: 0; text-transform: none; color: var(--proj);
+  }
+
+
+  .headline-num {
+    display: flex; align-items: baseline; gap: 22px; flex-wrap: wrap;
+    margin: 24px 0 32px;
+  }
+  .headline-num .x {
+    font-size: clamp(60px, 9vw, 104px); font-weight: 700; line-height: .85;
+    letter-spacing: -.05em; color: var(--proj);
+  }
+  .headline-num p { font-size: 18px; color: var(--ink-2); max-width: 30ch; margin: 0; }
+
+  /* Failures: hanging numerals, because it is a counted list. */
+  #broke { counter-reset: fail; }
+  #broke h3 { counter-increment: fail; position: relative; margin-top: 38px; }
+  #broke h3::before {
+    content: counter(fail); position: absolute; right: calc(100% + 18px); top: -.28em;
+    font-size: 40px; font-weight: 700; line-height: 1; color: var(--ash); opacity: .85;
+  }
+  @media (max-width: 960px) {
+    #broke h3::before { position: static; display: block; font-size: 30px; margin-bottom: 4px; }
+  }
+
+
+  /* ---------------- brand mark, stats, about, footer ---------------- */
+  .mark { font-family: "Sora", var(--sans); font-weight: 700; font-size: 17px;
+          color: var(--ink); text-decoration: none; letter-spacing: -.01em; }
+  .mark span { color: var(--proj); } /* the dot takes each project's colour */
+  .brand { margin-right: auto; font-weight: 700; }
+  .brand .sep { color: var(--rule-2); margin: 0 6px 0 2px; font-weight: 400; }
+
+
+
+  .site-foot { border-top: 2px solid var(--ink); padding: 48px 0 32px; margin-top: 0; }
+  .site-foot a { color: var(--ink); }
+  .site-foot code { background: transparent; color: inherit; padding: 0; }
+  .foot-grid { max-width: 1040px; display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 32px; }
+  .foot-grid nav a { display: block; margin: 0 0 8px; text-decoration: none; opacity: .85; }
+  .foot-grid nav a:hover { opacity: 1; text-decoration: underline; }
+  .foot-h { font-weight: 700; margin-bottom: 12px; }
+  .foot-base { max-width: 1040px; margin-top: 36px; padding-top: 18px; opacity: .6;
+               border-top: 1px solid var(--rule); }
+  @media (max-width: 700px) { .foot-grid { grid-template-columns: 1fr 1fr; }
+                              .foot-grid > div:first-child { grid-column: 1 / -1; } }
+
+  /* ---------------- console layout (after LiquidAI's LFM2.5 demo) ---------------- */
+  :root { --grid: rgba(28, 25, 23, .045); --serif: "Newsreader", Georgia, serif; }
+  :root[data-theme="dark"] { --grid: rgba(255, 255, 255, .04); }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) { --grid: rgba(255, 255, 255, .04); }
+  }
+  body {
+    background-image: linear-gradient(var(--grid) 1px, transparent 1px),
+                      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  h1, h2, .display { font-weight: 500; letter-spacing: -.05em; }
+  h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.02; }
+  .it { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: 0; }
+  .caps { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+          color: var(--ink-3); margin: 0; }
+  .kicker { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+            color: var(--ink-3); display: flex; align-items: center; gap: 12px; }
+  .kicker::before { content: ""; width: 32px; height: 1px; background: var(--ink); }
+
+  .hero { padding: 32px 24px 64px; }
+  .console { max-width: 1360px; margin: 0 auto; border: 1px solid var(--ink); border-radius: 16px;
+             background: color-mix(in srgb, var(--paper) 88%, transparent); overflow: hidden; }
+  .console-head { display: flex; align-items: center; gap: 12px; padding: 20px 32px;
+                  border-bottom: 1px solid var(--rule); }
+  .step-no { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px;
+             border: 1px solid var(--rule-2); font-size: 11px; font-weight: 700; color: var(--ink-3); }
+  .status { margin-left: auto; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .status i { width: 6px; height: 6px; border-radius: 99px; background: var(--ink); }
+  .console-body { display: grid; grid-template-columns: minmax(300px, 1fr) 2fr; }
+  .console-side { padding: 32px; border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+  .console-main { padding: 32px; min-width: 0; }
+  .lined { display: flex; align-items: center; gap: 12px; color: var(--ink); }
+  .lined::before { content: ""; width: 32px; height: 1px; background: var(--ink); }
+  .console h1 { font-size: clamp(56px, 7vw, 80px); line-height: .86; margin: 32px 0 12px; }
+  .spec { font-size: 24px; margin: 0 0 24px; }
+  .side-lede { font-size: 17px; color: var(--ink-2); margin-bottom: 24px; }
+  .specs { margin: 0 0 32px; border-top: 1px solid var(--rule); }
+  .specs div { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0;
+               border-bottom: 1px solid var(--rule); font-size: 14px; }
+  .specs dt { color: var(--ink-3); }
+  .specs dd { margin: 0; font-weight: 700; text-align: right; }
+  .side-cta { margin-top: auto; }
+  .pill { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px;
+          border-radius: 999px; background: var(--ink); color: var(--paper); font-weight: 700;
+          letter-spacing: -.01em; text-decoration: none; }
+  .pill:hover { opacity: .88; }
+  .side-cta p { margin: 12px 0 0; }
+  .display { font-size: clamp(28px, 3.4vw, 44px); line-height: 1; margin: 12px 0 32px; max-width: 18ch; }
+  .display .it { letter-spacing: -.01em; }
+  .steps { list-style: none; padding: 0; margin: 0 0 32px; display: grid; grid-template-columns: repeat(3, 1fr);
+           border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; }
+  .steps li { margin: 0; padding: 20px; font-size: 14px; color: var(--ink-3); line-height: 1.55; position: relative; }
+  .steps li + li { border-left: 1px solid var(--rule-2); }
+  .steps .it { position: absolute; top: 16px; right: 20px; color: var(--ink-3); }
+  .steps b { display: block; margin: 24px 0 6px; font-size: 17px; color: var(--ink); }
+  .try { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .try .it { text-transform: none; font-size: 16px; }
+
+  .closing { border-top: 0; padding: 96px 24px 64px; max-width: 1360px; margin: 0 auto; }
+  .display.closing-line { font-size: clamp(36px, 4.8vw, 60px); max-width: 16ch; margin: 0; }
+  .foot-strip { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+                max-width: 1360px; margin: 40px auto 0; padding: 20px 24px 0; border-top: 1px solid var(--rule); }
+  .rail a span { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: 15px; }
+
+  @media (max-width: 900px) {
+    .console-body { grid-template-columns: 1fr; }
+    .console-side { border-right: 0; border-bottom: 1px solid var(--rule); }
+    .steps { grid-template-columns: 1fr; }
+    .steps li + li { border-left: 0; border-top: 1px solid var(--rule-2); }
+    .console-head, .console-side, .console-main { padding-left: 20px; padding-right: 20px; }
+    .hero { padding: 16px 12px 48px; }
+  }
+  .bar .wrap { max-width: 1408px; padding: 0 57px; }
+  @media (max-width: 900px) { .bar .wrap { padding: 0 32px; } }
+  .foot-grid, .foot-base { max-width: 1408px; padding-left: 57px; padding-right: 57px; }
+  .foot-strip { max-width: 1408px; padding-left: 57px; padding-right: 57px; }
+  @media (max-width: 900px) { .foot-grid, .foot-base, .foot-strip { padding-left: 20px; padding-right: 20px; } }
+  @media (max-width: 560px) {
+    .bar .brand { display: none; }
+    .bar .wrap { padding: 0 12px; gap: 8px; }
+    .console-head .status { display: none; }
+  }
+
+  /* ---------------- every section is a console panel ---------------- */
+  .panel-sec { padding: 0 0 24px; border-top: 0; }
+  .panel-sec .console-side { display: block; }
+  .side-stick { position: sticky; top: 88px; }
+  .panel-sec .console-side h2 { font-size: clamp(28px, 3vw, 40px); line-height: 1.02; margin: 0; }
+  .console-main > p, .console-main > ul, .console-main > h3, .console-main > .note,
+  .console-main > blockquote { max-width: 68ch; }
+  .console-main > h3:first-child, .console-main > p:first-child { margin-top: 0; }
+
+  /* cards: notes, quotes, tables and code share the steps' bordered look */
+  .note, blockquote, .card, pre, .tw, .doc-fig img {
+    background: var(--card); border: 1px solid var(--rule-2); border-radius: 12px; }
+  .note { border-left: 1px solid var(--rule-2); padding: 20px 24px; }
+  blockquote { border-left: 3px solid var(--rule-2); border-radius: 0 12px 12px 0; }
+  .tw { padding: 4px 16px; }
+  .tw table { margin: 0; }
+  .doc-fig img { display: block; width: 100%; height: auto; padding: 12px; }
+
+  #broke h3::before { position: static; display: block; margin-bottom: 4px; font-size: 32px;
+    font-family: var(--serif); font-style: italic; font-weight: 400; color: var(--ink-3); }
+
+  @media (max-width: 900px) {
+    .panel-sec { padding: 0 12px 16px; }
+    .side-stick { position: static; }
+  }
+
+  /* ---------------- two columns: contents rail | panels ---------------- */
+  .page-grid { max-width: 1408px; margin: 0 auto; padding: 0 24px; }
+  @media (min-width: 1100px) {
+    .page-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 32px; }
+    .page-grid > .rail {
+      display: block; position: sticky; top: 88px; align-self: start; left: auto; width: auto;
+      opacity: 1 !important; pointer-events: auto !important; font-size: 13px; line-height: 1.35;
+    }
+    .page-grid > .rail a { display: flex; gap: 12px; padding: 8px 0 8px 14px; color: var(--ink-3);
+      text-decoration: none; border-left: 1px solid var(--rule); }
+    .page-grid > .rail a:hover { color: var(--ink); }
+    .page-grid > .rail a[aria-current="true"] { color: var(--ink); font-weight: 600;
+      border-left: 2px solid var(--ink); padding-left: 13px; }
+    .page-grid > .rail a span { min-width: 1.6em; }
+  }
+  .rail-h { margin: 0 0 12px 14px; }
+  @media (max-width: 1099px) { .page-grid > .rail { display: none; } .page-grid { padding: 0 12px; } }
+
+  /* background: fine dots instead of grid lines */
+  body { background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 22px 22px; }
+  :root { --dot: rgba(28, 25, 23, .13); }
+  :root[data-theme="dark"] { --dot: rgba(255, 255, 255, .09); }
+  @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --dot: rgba(255, 255, 255, .09); } }
+
+  /* inside each section card: title band on top, content gets the full width */
+  .panel-sec .console-body { display: block; }
+  .panel-sec .console-side { border-right: 0; border-bottom: 1px solid var(--rule); padding: 40px 48px 32px; }
+  .panel-sec .side-stick { position: static; }
+  .panel-sec .console-side h2 { font-size: clamp(26px, 2.8vw, 38px); max-width: 28ch; }
+  .panel-sec .console-main { padding: 40px 48px 48px; }
+  @media (max-width: 900px) {
+    .panel-sec .console-side { padding: 24px 20px; }
+    .panel-sec .console-main { padding: 24px 20px 32px; }
+  }
+
+
+  /* hero: open on the page, no frame. Oversized title, statement beside the story, then the live filter. */
+  .hero { max-width: 1408px; margin: 0 auto; padding: 48px 24px 64px; }
+  .hero .console { max-width: none; }
+  .hero .console-body { padding: 48px 48px 48px; }
+  .hero .console-head { display: none; }
+  .hero .console-body { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: 64px;
+    align-items: start;
+    grid-template-areas: "kick spec" "title title" "show lede" "steps steps" "try try" "tool specs" "tool cta"; }
+  .hero .console-side, .hero .console-main { display: contents; }
+  .hero .console-main > .caps:first-child { display: none; }
+  .hero .hero-kick { grid-area: kick; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+  .hero .spec { grid-area: spec; justify-self: end; margin: 0; }
+  .hero h1 { grid-area: title; font-size: clamp(72px, 10vw, 144px); line-height: .82; letter-spacing: -.07em;
+    margin: 24px 0 40px; }
+  .hero .display { grid-area: show; margin: 0; max-width: 16ch; }
+  .hero .side-lede { grid-area: lede; max-width: none; margin: 8px 0 0; }
+  .hero .steps { grid-area: steps; margin: 48px 0; border: 0; border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--rule); border-radius: 0; background: none; }
+  .hero .steps li { padding: 20px 24px 24px 0; }
+  .hero .steps li + li { border-left: 0; padding-left: 24px; }
+  .hero .steps .it { position: static; font-size: 28px; color: var(--proj); }
+  .hero .steps b { margin: 8px 0 4px; }
+  .hero .try { grid-area: try; }
+  .hero .specs { grid-area: specs; margin: 0 0 32px; }
+  .hero .side-cta { grid-area: cta; margin: 0; }
+  @media (max-width: 900px) {
+    .hero { padding: 16px 12px 48px; }
+    .hero .console-body { padding: 24px 20px 32px; }
+    .hero .console-body { grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "kick" "spec" "title" "show" "lede" "steps" "specs" "cta" "try" "tool"; }
+    .hero .spec { justify-self: start; margin-top: 8px; }
+    .hero .side-lede { margin-top: 24px; }
+    .hero .steps li, .hero .steps li + li { padding: 16px 0; }
+    .hero .side-cta { margin-bottom: 40px; }
+  }
+
+  /* footer: a plain full-width band, not a card */
+  .closing { max-width: 1408px; margin: 0 auto; padding: 96px 24px 64px; }
+  .site-foot { background: var(--paper); border-top: 1px solid var(--ink); padding: 48px 0 24px; }
+  .site-foot .foot-grid, .site-foot .foot-strip, .site-foot .foot-base {
+    max-width: 1408px; margin-left: auto; margin-right: auto; padding-left: 24px; padding-right: 24px; }
+  .site-foot .foot-strip { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--rule); }
+  .site-foot .foot-base { margin-top: 16px; padding-top: 0; }
+  @media (max-width: 900px) {
+    .closing { padding: 64px 16px 48px; }
+    .site-foot .foot-grid, .site-foot .foot-strip, .site-foot .foot-base { padding-left: 16px; padding-right: 16px; }
+  }
+
+  /* hero, compact: fits one laptop screen. Title beside the headline, story beside the live filter. */
+  .hero { padding: 16px 24px 48px; }
+  .hero .console-body { padding: 32px 40px 0; column-gap: 56px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: none;
+    grid-template-areas: "kick spec" "title show" "lede try" "lede tool" "specs tool" "cta tool" "steps steps"; }
+  .hero .spec { font-size: 18px; }
+  .hero h1 { font-size: clamp(60px, 7vw, 104px); margin: 8px 0 16px; align-self: end; }
+  .hero .display { align-self: end; margin: 0 0 16px; max-width: 22ch; }
+  .hero .side-lede { font-size: 15.5px; line-height: 1.6; margin: 0 0 20px; border-top: 1px solid var(--rule); padding-top: 20px; }
+  .hero .try { margin: 0 0 12px; border-top: 1px solid var(--rule); padding-top: 20px; }
+  .hero .specs { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; margin: 0 0 20px; }
+  .hero .specs div { padding: 8px 0; }
+  .hero .side-cta .pill { min-height: 44px; }
+  .hero .side-cta p { margin-top: 8px; }
+  .hero .steps { margin: 20px -40px 0; border-top: 1px solid var(--rule); border-bottom: 0; }
+  .hero .steps li { padding: 14px 24px 16px 40px; font-size: 13.5px; }
+  .hero .steps li + li { padding-left: 24px; border-left: 1px solid var(--rule); }
+  .hero .steps .it { font-size: 18px; margin-right: 8px; }
+  .hero .steps b { display: inline; margin: 0 0 0 0; font-size: 15px; }
+  .hero .steps b::after { content: ""; display: block; height: 4px; }
+  @media (max-width: 900px) {
+    .hero { padding: 16px 12px 40px; }
+    .hero .console-body { padding: 24px 20px 0; grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "kick" "spec" "title" "show" "lede" "specs" "cta" "try" "tool" "steps"; }
+    .hero .side-cta { margin-bottom: 28px; }
+    .hero .steps { margin: 28px -20px 0; }
+    .hero .steps li, .hero .steps li + li { padding: 14px 20px; border-left: 0; }
+  }
+
+  /* border glow, ported from the portfolio's BorderGlow: the edge nearest the pointer lights up.
+     --edge (0-100) = how close the pointer is to the edge; --angle = which side it is on. */
+  .console { position: relative; isolation: isolate; overflow: visible; --edge: 0; --angle: 45deg; }
+  .console::before, .console > .edge-light {
+    content: ""; position: absolute; border-radius: inherit; pointer-events: none;
+    opacity: calc((var(--edge) - 30) / 70); transition: opacity .25s ease-out; }
+  .console:not(:hover)::before, .console:not(:hover) > .edge-light { opacity: 0; transition: opacity .75s ease-in-out; }
+  /* the lit border: a clay mesh, cut to a 2px ring, then to a wedge facing the pointer */
+  .console::before { inset: -1px; padding: 2px; z-index: 2;
+    background: radial-gradient(at 80% 55%, #cf9be6, transparent 50%), radial-gradient(at 8% 6%, #e3c2f0, transparent 50%),
+                radial-gradient(at 51% 4%, #7d3a99, transparent 50%), var(--proj);
+    mask: conic-gradient(from var(--angle), #000 25%, transparent 40%, transparent 60%, #000 75%),
+          linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: intersect, exclude; }
+  /* the soft halo outside the border, same wedge */
+  .console > .edge-light { inset: -40px; z-index: 1;
+    mask: conic-gradient(from var(--angle), #000 2.5%, transparent 10%, transparent 90%, #000 97.5%); }
+  .console > .edge-light::before { content: ""; position: absolute; inset: 40px; border-radius: inherit;
+    box-shadow: 0 0 2px 0 rgb(125 58 153 / 60%), 0 0 8px 0 rgb(125 58 153 / 35%),
+                0 0 24px 2px rgb(125 58 153 / 20%), 0 0 48px 4px rgb(125 58 153 / 10%); }
+  @media (hover: none) { .console::before, .console > .edge-light { display: none; } }
+
+  /* the card halos reach 40px past the cards; never let that widen the page */
+  html, body { overflow-x: clip; }
+  /* interactive dot field (ported from the portfolio's ParticleField) replaces the CSS dots */
+  body { background-image: none; }
+  .dot-field { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+
+  .fig-open { display: block; }
+  @media (max-width: 700px) { .fig-open::after { content: "Tap to open full size"; display: block;
+    font-size: 12.5px; color: var(--ink-3); margin-top: 6px; } }
+  @media (max-width: 560px) { .hero .specs { grid-template-columns: 1fr; } }
+
+  /* softer glow: lights up only close to the edge, narrower wedge, fainter halo */
+  .console::before, .console > .edge-light { opacity: calc((var(--edge) - 55) / 45 * .7); }
+  .console::before { padding: 1.5px;
+    mask: conic-gradient(from var(--angle), #000 12%, transparent 26%, transparent 74%, #000 88%),
+          linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: intersect, exclude; }
+  .console > .edge-light { inset: -24px;
+    mask: conic-gradient(from var(--angle), #000 1.5%, transparent 7%, transparent 93%, #000 98.5%); }
+  .console > .edge-light::before { inset: 24px;
+    box-shadow: 0 0 2px 0 rgb(125 58 153 / 35%), 0 0 8px 0 rgb(125 58 153 / 18%), 0 0 18px 1px rgb(125 58 153 / 8%); }
+
+  /* footer author block: photo beside name, one line about him, one link */
+  .author { display: flex; gap: 16px; align-items: flex-start; max-width: 420px; }
+  .author img { width: 56px; height: 56px; border-radius: 999px; object-fit: cover; flex: none;
+                border: 1px solid var(--rule-2); }
+  .author p { margin: 0; }
+  .author-name { font-weight: 700; font-size: 16px; color: var(--ink); }
+  .author-role { font-size: 14px; color: var(--ink-3); margin: 4px 0 10px !important; line-height: 1.5; }
+  .site-foot a.author-link { font-size: 14px; font-weight: 600; color: var(--ink);
+    text-decoration: underline; text-decoration-color: var(--proj); text-underline-offset: 4px; }
+  .site-foot a.author-link:hover { text-decoration-thickness: 2px; }
+  .shot { grid-area: tool; margin: 0; align-self: start; }
+  .shot a { display: block; border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: var(--card); }
+  .shot img { display: block; width: 100%; height: clamp(220px, 34vh, 330px); object-fit: cover; object-position: top left; }
+  .shot figcaption { margin-top: 8px; }
+  .shot { margin-bottom: 0; }
+  .stages { padding-left: 0; list-style: none; counter-reset: st; max-width: 68ch; }
+  .stages li { counter-increment: st; position: relative; padding-left: 44px; margin-bottom: 14px; }
+  .stages li::before { content: counter(st); position: absolute; left: 0; top: -.15em; font-family: var(--serif);
+    font-style: italic; font-size: 26px; color: var(--proj); }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 8px; z-index: 99; }
+  .skip:focus { left: 8px; }
+
+</style>
+</head>
+<body>
+<a class="skip" href="#result">Skip to content</a>
+<canvas class="dot-field" aria-hidden="true"></canvas>
+
+<div class="bar">
+  <div class="wrap">
+    <a class="mark" href="https://johnandrei.vercel.app" aria-label="zeref. portfolio home">zeref<span>.</span></a>
+    <div class="brand"><span class="sep">/</span> ACRA</div>
+    <div class="seg" role="group" aria-label="Reading level">
+      <button type="button" id="m-plain" aria-pressed="true">Simple</button>
+      <button type="button" id="m-expert" aria-pressed="false">Technical</button>
+    </div>
+    <button type="button" class="iconbtn" id="theme" aria-label="Switch colour theme">&#9680;</button>
+  </div>
+</div>
+
+<header class="hero">
+<div class="console">
+  <div class="console-head">
+    <span class="step-no">00</span><span class="caps">Case study</span>
+  </div>
+  <div class="console-body">
+    <div class="console-side">
+      <div class="hero-kick">
+        <p class="caps lined">Colour-vision thesis</p>
+      </div>
+      <h1>ACRA</h1>
+      <p class="spec it">YOLOv8 + CIELAB &middot; 5 classes</p>
+  <p class="lede side-lede" data-mode="plain">
+    About 1 in 12 men cannot easily tell red from green. Posters, maps and charts
+    use that pair constantly. ACRA finds the colours that would blur together for
+    such a reader and shifts them apart, mostly in lightness, so the picture
+    still looks natural to everyone else. A four-person university thesis.
+  </p>
+  <p class="lede side-lede" data-mode="expert">
+    Undergraduate thesis, College of Computer Studies, Our Lady of Fatima University.
+    A YOLOv8 detector marks colour-critical regions; colours inside them are
+    clustered with fuzzy c-means in CIELAB, pairs that collapse under a CVD simulation
+    are found with CIEDE2000, and each pair is separated lightness-first with
+    chroma moves capped. Deutan and protan only.
+  </p>
+
+      <dl class="specs">
+        <div><dt>Pipeline stages</dt><dd>9</dd></div>
+        <div><dt>Detector classes</dt><dd>5</dd></div>
+        <div><dt>Clean test images</dt><dd>112</dd></div>
+        <div><dt>Thesis team</dt><dd>4</dd></div>
+      </dl>
+      <div class="side-cta">
+        <a class="pill" href="https://acra-sandy.vercel.app/dashboard">Open the live dashboard</a>
+        <p class="small muted">Sign-in may be asked for.</p>
+      </div>
+    </div>
+    <div class="console-main">
+      <p class="caps">What this project shows</p>
+      <p class="display">Red and green that look the same. <span class="it">Pulled apart.</span></p>
+      <ol class="steps">
+        <li><span class="it">01</span><b>Detect</b>Box the swatches, text and symbols. Mark people to leave alone.</li>
+        <li><span class="it">02</span><b>Find clashes</b>Simulate colour blindness, flag colour pairs that merge.</li>
+        <li><span class="it">03</span><b>Re-encode</b>Push each pair apart, then blend back smoothly.</li>
+      </ol>
+      <p class="caps try">The app, in use <span class="it">early build, July 2026</span></p>
+      <figure class="shot">
+        <a href="case-study/img/app.jpg" class="fig-open"><img src="case-study/img/app.jpg" alt="ACRA single-image analysis: the original poster with detection boxes beside its colour-blind view, and the re-encoded versions below" width="1150" height="916"></a>
+      </figure>
+    </div>
+  </div>
+</div>
+</header>
+
+<div class="page-grid">
+<nav class="rail" aria-label="Chapters"><p class="caps rail-h">Contents</p></nav>
+<main>
+
+<section class="panel-sec" id="result">
+<div class="console">
+  <div class="console-head"><span class="step-no">01</span><span class="caps">The result</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">The honest score is 0.675, not the 0.82 first quoted</h2>
+    <h2 data-mode="expert">mAP50 0.6752 on a clean 112-image split; 0.818 came from a bench 39 of 50 images inside training</h2>
+    </div></div>
+    <div class="console-main">
+  <div class="headline-num">
+    <span class="x">0.675</span>
+    <p>mAP50 on 112 test images the detector never saw (best clean experiment, run v79, stage 1).</p>
+  </div>
+  <p data-mode="plain">The detector boxes the parts of a picture that carry colour meaning. Earlier in the project it scored above 0.80, and that number was repeated for weeks. Then the team checked the test set itself and found that 39 of its 50 pictures had been put back into the training data. A model that has seen 78% of its exam looks better than it is. Re-scored on a new test set of 112 pictures that share nothing with training, the best run scores 0.675. The other scores in this section are on that clean set.</p>
+  <p data-mode="expert">Every score before 3 October 2026 was measured on a 50-image bench, 39 of which were later re-annotated into <code>mary-andrei/train</code>. Leakage alone was worth about 0.27 mAP50 (a 0.94 became a 0.67). The benchmark is now <code>acra-mary-andrei-raw/test</code>: 112 images, filename-checked against train and valid. Stage 1 is the pre-fine-tune checkpoint; stage 2 is the fine-tuned one.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Run</th><th>What changed</th><th class="num">Stage 1</th><th class="num">Stage 2</th></tr></thead>
+    <tbody>
+      <tr><td>v75</td><td>11 h budget, input 1536</td><td class="num">0.6745</td><td class="num">0.6685</td></tr>
+      <tr><td>v76</td><td>11 h budget, input 1280 (baseline)</td><td class="num">0.6674</td><td class="num">0.6695</td></tr>
+      <tr><td>v77</td><td>input 1536</td><td class="num">0.6702</td><td class="num">0.6458</td></tr>
+      <tr><td>v78</td><td>extra fine-detail head, batch 2</td><td class="num">0.6667</td><td class="num">0.6351</td></tr>
+      <tr><td>v79</td><td>half the budget, 5.5 h</td><td class="num"><b>0.6752</b></td><td class="num">0.6452</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">Five runs that changed the training time, the picture size and the model's shape all land between 0.667 and 0.675 on the first stage. That is a spread of 0.0085. The run-to-run noise measured earlier is about 0.01, so none of these changes helped or hurt in a way the test can see.</p>
+  <p data-mode="expert">Stage 1 spans 0.0085 across budget (5.5 h vs 11 h), input size (1280 vs 1536) and architecture (stock vs P2 head), inside the measured noise of about 0.01 mAP50 (the v11 vs v12 pair). Stage 2 loses to stage 1 on held-out images in 4 runs of 5, by up to 0.032, while winning on validation every time.</p>
+
+  <div class="note warn">
+    <p class="kicker">This is the training experiment, not the live model</p>
+    <p style="margin:0">The detector running on the site is run v124, selected and deployed on 1 November 2026. Its own score is not in the committed documents: the deployment note only checks that the exported file agrees with the trained checkpoint. So 0.675 describes the research runs, and the page does not claim a number for v124.</p>
+  </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="pipeline">
+<div class="console">
+  <div class="console-head"><span class="step-no">02</span><span class="caps">How it works</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Find the colours that clash, then move them apart</h2>
+    <h2 data-mode="expert">Detector, fuzzy clustering in CIELAB, CIEDE2000 conflicts, lightness-first re-encoding</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">Someone with red-green colour blindness sees a red and a green as nearly the same colour. Many tools only show what that person sees. ACRA changes the picture. It works out which colours would merge for the viewer, and nudges them apart, mainly by making one lighter and one darker, because people with this condition still see light and dark well. Nine steps do it:</p>
+  <p data-mode="expert">Nine stages, from the backend's own description (<code>docs/ABOUT.md</code>), with the constants from <code>docs/HANDOFF.md</code>:</p>
+
+  <ol class="stages">
+    <li><b>Load and shrink.</b> <span data-mode="plain">Large pictures are scaled down to be quicker, and scaled back up at the end.</span><span data-mode="expert">Images above 1.5 million pixels are downsampled, then the result is upscaled to the original size.</span></li>
+    <li><b>Linear light.</b> <span data-mode="plain">Screen colours are converted to a form where the maths is accurate.</span><span data-mode="expert">sRGB gamma removed so colour maths happens in linear RGB.</span></li>
+    <li><b>Simulate colour blindness.</b> <span data-mode="plain">A copy is made that shows what a colour-blind viewer sees, for green-weak and red-weak types.</span><span data-mode="expert">Brettel, Vi&eacute;not and Mollon (1997) dichromat model via DaltonLens, blended with normal vision by severity. Deutan and protan only.</span></li>
+    <li><b>Perceptual colour space.</b> <span data-mode="plain">Colours are moved into CIELAB, where equal distances look equally different.</span><span data-mode="expert">CIELAB, so every later distance is a perceptual one.</span></li>
+    <li><b>Find the regions.</b> <span data-mode="plain">The detector boxes swatches, text, symbols and objects, and colours inside each box are grouped with fuzzy clustering.</span><span data-mode="expert">YOLOv8 + per-ROI fuzzy c-means; pixels outside any ROI fall back to global FCM. Without the ONNX model the pipeline runs FCM-only.</span></li>
+    <li><b>Find the clashes.</b> <span data-mode="plain">For each pair of colour groups, ask whether they look the same to the simulated viewer.</span><span data-mode="expert">CIEDE2000 on the simulated centres; separation target 24.0, detection floor 20.0, red-green pair threshold 35.0.</span></li>
+    <li><b>Re-encode.</b> <span data-mode="plain">Push clashing pairs apart, mostly in lightness. Near-grey colours stay put, so black text and white paper never move.</span><span data-mode="expert">LCH shift, lightness first, max chroma shift 8.0, naturalness budget 12.0; <code>NEUTRAL_CHROMA = 12.0</code> pins neutrals; <code>enforce_rg_separation</code> keeps green lighter than red.</span></li>
+    <li><b>Blend back.</b> <span data-mode="plain">Each pixel takes a weighted mix of its groups' shifts, so there are no hard edges.</span><span data-mode="expert">Cluster shifts are applied through the FCM membership weights.</span></li>
+    <li><b>Score it.</b> <span data-mode="plain">Three checks: did the clashing colours get further apart, how many clashes were fixed, and does the picture still look like itself.</span><span data-mode="expert">&Delta;E improvement (&gt; 15), conflict resolution rate (&gt; 80%), naturalness (&lt; 12 &Delta;E); each shown as pass or fail in the app.</span></li>
+  </ol>
+  <p data-mode="plain">The app shows the result as four panels side by side: the original, what a colour-blind viewer sees, the corrected picture, and the boxes the detector drew.</p>
+  <p data-mode="expert">The app's four-panel view: original, CVD-simulated, corrected, and the YOLO overlay with class and confidence. The front end is React 18 + Vite + Tailwind; the backend is FastAPI with ONNX Runtime, SQLite job storage and Supabase auth.</p>
+
+  <div class="note">
+    <p class="kicker">Some clashes are deliberately left alone</p>
+    <p style="margin:0" data-mode="plain">If both colours in a pair are protected (for example a person's skin and a neutral), there is no legal move, so the clash is reported rather than fixed. The project's notes say 100% resolution is easy to reach by wrecking the picture, so it is not the goal.</p>
+    <p style="margin:0" data-mode="expert">When both clusters are protected, <code>reencoding.py</code> returns False for that pair: reported, not fixed. Metrics cannot reach 100% by design: protected neutrals, the finite sRGB gamut, genuinely collapsed deutan axes, and the separation target pulling against the naturalness budget.</p>
+  </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="detector">
+<div class="console">
+  <div class="console-head"><span class="step-no">03</span><span class="caps">The detector</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Five kinds of thing worth looking at</h2>
+    <h2 data-mode="expert">YOLOv8m, five classes, exported to ONNX at 1280 px</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">The detector is trained to draw boxes around five kinds of region. Colours are then grouped inside each box, which keeps the correction targeted at the places where colour carries meaning.</p>
+  <p data-mode="expert">A custom YOLOv8 segmentation model with five classes. Class order in the export is alphabetical, so <code>exclude-person</code> is class 0.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Class</th><th>What it marks</th></tr></thead>
+    <tbody>
+      <tr><td><code>roi-color</code></td><td>A deliberate colour swatch or palette area</td></tr>
+      <tr><td><code>roi-object</code></td><td>A coloured object where hue carries meaning</td></tr>
+      <tr><td><code>roi-text</code></td><td>Coloured text or labels</td></tr>
+      <tr><td><code>roi-symbol</code></td><td>Icons, checkmarks, status indicators</td></tr>
+      <tr><td><code>exclude-person</code></td><td>Skin: kept out of the re-encoding so people do not look unnatural</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">The model on the site is run v124. It was approved for deployment on 1 November 2026 and exported to a 104 MB ONNX file. The build checks the file's fingerprint before it starts, so a corrupt or empty download fails loudly instead of shipping.</p>
+  <p data-mode="expert">Deployed: <code>acra_v124_1280.onnx</code>, FP32, opset 17, input <code>[1,3,1280,1280]</code>, output <code>[1,9,33600]</code>, 104,103,596 bytes, SHA256 checked in the Docker build. Non-maximum suppression stays in the application pipeline. On three images, PyTorch and the export agreed on class sequence and pixel-rounded boxes at conf 0.25 / IoU 0.45, max confidence difference below 0.000004.</p>
+
+  <div class="note warn">
+    <p class="kicker">An old filename lied</p>
+    <p style="margin:0">An earlier health check reported <code>acra_medium_v7_best.onnx</code> while the build was actually loading run v17 under that name. The notes record it as a trap: renaming the file without changing what the server opens would boot with no model.</p>
+  </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="labels">
+<div class="console">
+  <div class="console-head"><span class="step-no">04</span><span class="caps">What moved the score</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Better labels did more than every training trick</h2>
+    <h2 data-mode="expert">Annotation quality moved mAP50 by about 0.20; training changes moved it by about 0.02</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">The team trained 16 detectors with different settings. The ones trained on the team's first set of labels scored 0.58 to 0.64. The ones trained after one person redrew the boxes more carefully scored 0.76 to 0.82. Changing the training settings moved the score by about 0.02 at most. This chart uses the old 50-image test set, so read it as a comparison between runs, not as an absolute score.</p>
+  <p data-mode="expert">Across the runs v1 to v19 (the single-class run is left out of the chart), every run on the team's labels scored 0.58 to 0.64 mAP50 and every run on the re-annotated labels scored 0.76 to 0.82 on the same old bench. Recipe changes (resolution, batch, schedule, learning rate) moved it by about 0.02.</p>
+
+  <figure class="doc-fig">
+    <a href="case-study/img/runs.png" class="fig-open"><img src="case-study/img/runs.png" alt="Bar chart of mAP50 for each training run: grey bars for runs on the team's labels sit between 0.58 and 0.64, plum bars for runs on the re-annotated labels sit between 0.76 and 0.82" loading="lazy"></a>
+    <figcaption>mAP50 per run on the old 50-image bench, read from <code>Kaggle/results/ALL_RUNS.md</code>. Absolute values are inflated by the leak described in section 05.</figcaption>
+  </figure>
+
+  <h3>More data only helped when the labels agreed</h3>
+  <p data-mode="plain">A later run merged two annotators' pictures, three times as many images, and scored lower. The measured reason: the two people drew boxes by different rules, so the merged set contradicted itself.</p>
+  <p data-mode="expert">v23 trained on the merged <code>acra-main-v11</code> (about 3x the images of <code>acra-drei-v3</code>) and scored 0.6255 against v17's 0.8205 on the same 50-image bench, same machine. Every class fell; <code>roi-text</code> and <code>exclude-person</code>, the two most judgement-dependent, fell hardest.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Run</th><th>Dataset</th><th class="num">Images checked</th><th class="num">Label disagreements</th><th class="num">Per image</th></tr></thead>
+    <tbody>
+      <tr><td>v17</td><td>acra-drei-v3</td><td class="num">401</td><td class="num">133</td><td class="num">0.33</td></tr>
+      <tr><td>v23</td><td>acra-main-v11</td><td class="num">447</td><td class="num">940</td><td class="num">2.10</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">That is about six times more disagreement per image. A second, smaller cause: the bigger dataset made each epoch slower, so the run got 74 epochs instead of 117.</p>
+  <p data-mode="expert">About 6x the label noise per image. A second, smaller cause: 4.4 vs 2.5 min/epoch left v23 with 74 epochs against 117, and its stage 1 peaked on its final epoch.</p>
+
+  <figure class="doc-fig">
+    <a href="case-study/img/classes.png" class="fig-open"><img src="case-study/img/classes.png" alt="Table of per-class mAP50 for six runs, from v1 on team labels to v19 on re-annotated labels" loading="lazy"></a>
+    <figcaption>Per-class mAP50 on the old bench for six of the runs. Source: <code>Kaggle/results/ALL_RUNS.md</code>, Table 2.</figcaption>
+  </figure>
+
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="bench">
+<div class="console">
+  <div class="console-head"><span class="step-no">05</span><span class="caps">The test that leaked</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Checking the exam turned up the answers</h2>
+    <h2 data-mode="expert">The bench shared 39 of 50 images with training, and graded against a looser box convention</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">In October the team re-checked the test set itself. The 50 pictures had been kept aside when it was made, but a later round of re-drawing the labels put 39 of them back into training. Separately, the test boxes were drawn loosely and the training boxes tightly, which marks a correct, tight box as partly wrong. The two faults pull in opposite directions, which is why neither was obvious.</p>
+  <p data-mode="expert">Measured on filenames on 3 October 2026. The 50-image bench (old <code>acra-drei-v3/test</code>) against <code>acra-mary-andrei-raw</code>: 39 in train, 4 in valid, 7 in test. Leakage inflates scores; a convention gap deflates them, because the answer key's boxes are looser.</p>
+
+  <figure class="doc-fig">
+    <a href="case-study/img/bench.png" class="fig-open"><img src="case-study/img/bench.png" alt="Left: a bar showing 39 of the 50 old test images in the training set, 4 in validation and 7 in test. Right: stage 1 and stage 2 mAP50 for runs v75 to v79 on the clean split" loading="lazy"></a>
+    <figcaption>Left: where the 50 bench images live now, from <code>docs/ANNOTATION-CONVENTION-GAP.md</code>. Right: stage 1 and stage 2 mAP50 on the 112-image clean split, from <code>Kaggle/EXPERIMENT_PLAN.md</code>.</figcaption>
+  </figure>
+
+  <div class="tw"><table>
+    <thead><tr><th>Class</th><th class="num">New box area vs old</th></tr></thead>
+    <tbody>
+      <tr><td>roi-color</td><td class="num">0.68</td></tr>
+      <tr><td>roi-text</td><td class="num">0.70</td></tr>
+      <tr><td>roi-object</td><td class="num">0.87</td></tr>
+      <tr><td>exclude-person</td><td class="num">0.88</td></tr>
+      <tr><td>roi-symbol</td><td class="num">0.89</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">Median box size on the same 501 pages annotated twice. Every class got tighter, colour and text most, which are the two classes whose rules changed. The number of boxes barely moved (1.00 to 1.04 times). Only the geometry differs.</p>
+  <p data-mode="expert">Median box area as a share of the image, new pass over old pass, on 501 pages present in both. Box counts differ by only 1.00 to 1.04x, so the entire difference is geometry. A perfect <code>roi-color</code> detector trained on the new labels cannot exceed about 0.4 mAP50-95 against the old key.</p>
+
+  <div class="note">
+    <p class="kicker">The rule the team kept</p>
+    <p style="margin:0">Never compare two models across an annotation change without checking that the answer key belongs to the same era as the training labels. Any number from before 3 October 2026 should be labelled as old-bench, including in the thesis text, which still quotes some of them.</p>
+  </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="people">
+<div class="console">
+  <div class="console-head"><span class="step-no">06</span><span class="caps">Leaving people alone</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">A person's skin should come out exactly as it went in</h2>
+    <h2 data-mode="expert">Pixels inside <code>exclude-person</code> boxes are byte-identical to the input</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">Recolouring a person's face would look wrong, so the detector has a class for people and the correction is meant to skip them. An audit found it did not skip them fully. Every pixel borrows a little of every colour group's shift, so a person inside a box still picked up some recolouring from the objects around them.</p>
+  <p data-mode="expert">The first guard zeroed the shift of the person <em>cluster</em>. FCM memberships sum to 1 per pixel, so a pixel inside a person box still drew shift from unpinned <code>roi-object</code> and colour clusters.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Page</th><th class="num">Weight on pinned clusters</th><th class="num">Shift leaking through</th></tr></thead>
+    <tbody>
+      <tr><td>Vol-28-No1</td><td class="num">0.774</td><td class="num">22.6%</td></tr>
+      <tr><td>Vol-28-No2</td><td class="num">0.813</td><td class="num">18.7%</td></tr>
+      <tr><td>Vol-29-No1</td><td class="num">0.929</td><td class="num">7.1%</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">The fix builds a mask from every person the detector found and puts the original pixels back through it at the end. On three held-out pages with 19, 56 and 125 people, the pixels inside the boxes came out identical to the input, with a maximum difference of zero. That was checked on the model of the time (v17). The person class is also the weakest: 0.352 mAP50 on the clean split, according to the project notes.</p>
+  <p data-mode="expert"><code>build_protection_mask()</code> returns the union of person detections; it is applied to the shift map at working resolution, again after the bicubic upscale, and finally composites the original pixels back, because sRGB to CIELAB to sRGB is not bit-exact. Verified on held-out pages with 19, 56 and 125 people: max delta 0 inside boxes. That audit predates v124. On the clean split <code>exclude-person</code> is the weakest class at 0.352 mAP50, and its labels come from a COCO model run at confidence 0.90, which only labels obvious people.</p>
+
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="limits">
+<div class="console">
+  <div class="console-head"><span class="step-no">07</span><span class="caps">Tested, and where it stops</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">What was checked, and what is still open</h2>
+    <h2 data-mode="expert">Test inventory, metric defects found by audit, and the known gaps</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">The backend has 78 test functions in 16 files, and the front end has 95 test cases in 19 files (counted for this page by searching the repository). When the v124 model was deployed, the existing backend suite passed 63 tests, and a real request returned 19 detections in 6.3 seconds on a laptop. That time is not a speed claim for the live site.</p>
+  <p data-mode="expert">Counted by grep: 78 <code>def test_</code> in 16 files under <code>code/tests</code>, and 95 <code>it(</code> or <code>test(</code> calls in 19 <code>*.test.js</code> files (vitest). Parametrised cases make the run count differ from the function count. The v124 deploy note records 63 backend tests passing and one local <code>/process</code> request at 6.30 s with 19 detections.</p>
+
+  <h3>Problems the project found in itself</h3>
+  <ul>
+    <li data-mode="plain"><b>The score can call a failure a success.</b> In a constructed test, two colours were made identical and the scorer still reported the clash as resolved. The fix is written down but was not yet applied when the note was written, so read the "conflicts resolved" numbers with care.</li>
+    <li data-mode="expert"><b>Metric defect.</b> A pair that leaves the after-set because its corrected colours merged is counted as resolved (constructed case: separation 1.8878 to 0.0000, reported 1 of 1 resolved). <code>docs/METRIC-AND-DETECTOR-FAILURE-FIX-GUIDE-2026-11-08.md</code> specifies the fix; it was not implemented when written.</li>
+    <li data-mode="plain"><b>A missing detector can look like success.</b> With the detector forced off in a test, the server returned a normal result with zero boxes and all checks passing. The note asks for a clear error instead.</li>
+    <li data-mode="expert"><b>Failure path.</b> Detector readiness forced false returned HTTP 200, zero boxes, <code>already_accessible: true</code> and three Pass flags. Proposed: 503 with a machine-readable reason for required-detector requests.</li>
+    <li data-mode="plain"><b>Photos are harder than scans.</b> On the clean set, scanned posters score 0.721 and photographed ones 0.557. A fix that tilted images in training made the gap slightly wider.</li>
+    <li data-mode="expert"><b>Scan vs photo gap.</b> v79: scan 0.7210, photo 0.5572 (+0.1638). v80 added <code>perspective=0.0005</code> and the gap grew to +0.1725. Open.</li>
+  </ul>
+  <h3>Limits</h3>
+  <ul>
+    <li>Only red-green types (deutan and protan) are handled. Blue-yellow deficiency is not supported.</li>
+    <li data-mode="plain">The clean test set has 112 pictures, and noise between runs is about 0.01, so small differences mean nothing.</li>
+    <li data-mode="expert">112 test images; run-to-run noise about 0.01 mAP50; per-class scores rest on few images.</li>
+    <li data-mode="plain">The thesis measures how much re-encoding reduces clashes, but those end-to-end results are not in the files this page is built from, so no such number is shown here.</li>
+    <li data-mode="expert">The end-to-end conflict-resolution results from the thesis experiments are not in the committed repository files used for this page, so none are reported. The page's numbers are detector numbers.</li>
+    <li>Results are stored for 24 hours and then removed. Images need a signed-in owner to be fetched.</li>
+  </ul>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="run">
+<div class="console">
+  <div class="console-head"><span class="step-no">08</span><span class="caps">Run it</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Try it, or start it on your own computer</h2>
+    <h2 data-mode="expert">Live dashboard, or <code>start-dev.ps1</code> for the local stack</h2>
+    </div></div>
+    <div class="console-main">
+  <p data-mode="plain">The simplest way is the live dashboard, linked in the top card. To run it yourself on Windows you need Node 18 and Python 3.12, then one script starts both halves.</p>
+  <p data-mode="expert">Live: the Vercel front end calling a FastAPI backend on a Hugging Face Space, with Supabase auth. Locally, from the repository root (Node 18+, Python 3.12+; Supabase optional, the app has a mock auth mode):</p>
+
+  <pre><code>.\start-dev.ps1        # frontend http://localhost:5173, backend http://localhost:8000
+npm run build         # production build of the front end
+npm test              # vitest
+cd code; pytest       # backend tests</code></pre>
+  <p class="small muted">Put the ONNX model where the backend expects it, or it runs colour clustering without the detector. Details are in the repository README.</p>
+
+    </div>
+  </div>
+</div>
+</section>
+
+</main>
+</div>
+
+<section class="closing">
+  <p class="display closing-line">Red and green, <span class="it">told apart again.</span></p>
+</section>
+
+<footer class="site-foot">
+  <div class="wrap foot-grid">
+    <div>
+      <div class="author">
+        <img src="case-study/img/john.jpg" alt="" width="56" height="56">
+        <div>
+          <p class="author-name">John Andrei Martinez</p>
+          <p class="author-role">Builds and measures machine-learning projects. This page is one of his case studies.</p>
+          <a class="author-link" href="https://johnandrei.vercel.app">Visit my portfolio</a>
+        </div>
+      </div>
+    </div>
+    <nav aria-label="More">
+      <p class="foot-h">This project</p>
+      <a href="https://github.com/Zeref538/acra">Source code</a>
+      <a href="https://acra-sandy.vercel.app/dashboard">Live dashboard</a>
+      <a href="https://github.com/Zeref538/acra/blob/main/THESIS_CH1-5.md">Thesis chapters</a>
+    </nav>
+    <nav aria-label="Elsewhere">
+      <p class="foot-h">More work</p>
+      <a href="https://johnandrei.vercel.app">Portfolio</a>
+      <a href="https://github.com/Zeref538">GitHub</a>
+    </nav>
+  </div>
+  <div class="foot-strip caps">
+    <span>ACRA case study</span><span>YOLOv8 &middot; FastAPI &middot; React</span><span>Thesis, 2026</span>
+  </div>
+  <div class="wrap foot-base small">
+    Thesis team: Dave Andrei Gallo, John Andrei Martinez, Karylle G. Torres, Mary Rose Balcarse.
+    Fonts: Schibsted Grotesk, Newsreader and Sora, SIL OFL.
+  </div>
+</footer>
+
+<script src="case-study/page.js"></script>
+</body>
+</html>
