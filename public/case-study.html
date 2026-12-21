@@ -665,8 +665,76 @@
 
   <div class="note warn">
     <p class="kicker">This is the training experiment, not the live model</p>
-    <p style="margin:0">The detector running on the site is run v124, selected and deployed on 1 November 2026. Its own score is not in the committed documents: the deployment note only checks that the exported file agrees with the trained checkpoint. So 0.675 describes the research runs, and the page does not claim a number for v124.</p>
+    <p style="margin:0">The detector running on the site is run v124, deployed on 1 November 2026. The thesis scores it at 0.7462 mAP50, but on the images used to pick its checkpoint (section 02). 0.675 is the stricter number on images no run ever saw.</p>
   </div>
+
+    </div>
+  </div>
+</div>
+</section>
+
+<section class="panel-sec" id="thesis">
+<div class="console">
+  <div class="console-head"><span class="step-no">02</span><span class="caps">What the thesis measured</span></div>
+  <div class="console-body">
+    <div class="console-side"><div class="side-stick">
+    <h2 data-mode="plain">Clashes went from hard to tell apart to clearly different</h2>
+    <h2 data-mode="expert">Simulated separation 10.29 to 22.40 &Delta;E00, 92.31% pooled resolution, drift under 2 &Delta;E00</h2>
+    </div></div>
+    <div class="console-main">
+  <div class="headline-num">
+    <span class="x">+12.1</span>
+    <p>mean gain in colour difference (&Delta;E00) between clashing colours, seen through a simulated deutan eye, across 15 scored test images.</p>
+  </div>
+  <p data-mode="plain">The finished thesis ran the deployed system on 20 public charts, maps, signs and product labels, and looked at them the way a person with strong red-green colour blindness would see them. Before ACRA, clashing colours sat about 10 units apart on a scale where 1 to 2 is about the smallest difference people notice. After ACRA they sat about 22 apart. Every one of the 15 images that had a clash got better, and the rest of each picture barely changed colour.</p>
+  <p data-mode="expert">Deutan simulation (Machado et al. 2009) at severity 1.0 on 20 publicly licensed images; 15 produced scored original conflict pairs. Mean simulated separation rose from 10.29 &Delta;E00 (SD 3.46) to 22.40 (SD 5.96), a mean gain of 12.11 (SD 7.24), positive on all 15. Naturalness drift, measured on cluster centres, was 0.5956 &Delta;E00 mean (SD 0.4829) on scored images, under the &lt; 12 criterion and under 2 on all 20.</p>
+
+  <div class="tw"><table>
+    <thead><tr><th>Re-encoding, 20 test images</th><th class="num">Result</th></tr></thead>
+    <tbody>
+      <tr><td>Images with a clash to fix</td><td class="num">15 of 20</td></tr>
+      <tr><td>Images where separation went up</td><td class="num">15 of 15</td></tr>
+      <tr><td>Original clashing pairs credited as resolved</td><td class="num">108 of 117 (92.31%)</td></tr>
+      <tr><td>Images meeting the strict separation rule (gain &gt; 15 or after &ge; 20)</td><td class="num">8 of 15</td></tr>
+      <tr><td>Images meeting all three criteria</td><td class="num">7 of 15</td></tr>
+      <tr><td>New clashing pairs introduced</td><td class="num">38, in 9 images</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">So it helps every time, but it does not fully fix every picture. About half the images clear the strictest bar, and some corrections create new clashes elsewhere in the image. The thesis reports both.</p>
+  <p data-mode="expert">The system's own rule marked 13 of 15 as separation passes because it also accepts credited resolution above 80% with positive gain; under the Chapter 3 rule alone, 8 pass. New pairs were recorded separately and not deducted from the original-pair numerator. Five no-pair images are not counted as successful corrections.</p>
+
+  <h3>The detector used on the live site</h3>
+  <div class="tw"><table>
+    <thead><tr><th>v124, 134 validation images, 2,215 boxes</th><th class="num">Score</th><th class="num">Target</th></tr></thead>
+    <tbody>
+      <tr><td>Precision</td><td class="num">0.7421</td><td class="num">0.70</td></tr>
+      <tr><td>Recall</td><td class="num">0.7014</td><td class="num">0.65</td></tr>
+      <tr><td>F1</td><td class="num">0.7212</td><td class="num">0.67</td></tr>
+      <tr><td>mAP50</td><td class="num"><b>0.7462</b></td><td class="num">0.70</td></tr>
+      <tr><td>mAP50-95</td><td class="num">0.5909</td><td class="num">0.45</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">The deployed detector met all five of its targets. Text and colour swatches were the hardest things for it to find (0.654 and 0.674), and it sometimes mixed the two up. These scores come from the pictures used to choose the best training checkpoint, so they are friendlier than the clean 112-image test in section 01. The thesis says this itself.</p>
+  <p data-mode="expert">YOLOv8m v124: 72 epochs, best at 42; 1,500 source images split 1,200/150/150, 1,187 train after 13 overlap exclusions. Class AP50: roi-object 0.8363, roi-symbol 0.8117, exclude-person 0.7554, roi-color 0.6738, roi-text 0.6540. Evaluated on the 134-image checkpoint-selection partition, so not an independent test; compare 0.6752 on the clean split above.</p>
+
+  <h3>What 20 evaluators said</h3>
+  <div class="tw"><table>
+    <thead><tr><th>Group (5 each), ISO/IEC 25010 survey</th><th class="num">Mean of 4</th><th>Lowest item</th></tr></thead>
+    <tbody>
+      <tr><td>IT experts</td><td class="num">3.82</td><td>Clarity of labels and controls, 3.20</td></tr>
+      <tr><td>People with deutan colour blindness</td><td class="num">3.76</td><td>Navigation and metric readability, 3.40</td></tr>
+      <tr><td>Graphic designers</td><td class="num">3.68</td><td>Reading the metrics, 3.60</td></tr>
+      <tr><td>Licensed optometrists</td><td class="num">3.40</td><td>Navigation, 2.60</td></tr>
+    </tbody>
+  </table></div>
+  <p data-mode="plain">All four groups rated it favourably. The side-by-side before and after view was the favourite. Finding your way around and understanding the numbers were the weak spots, and the optometrists were least convinced by navigation. These are opinions from 20 people, not a test of whether colour-blind readers now read the materials correctly. That was not measured.</p>
+  <p data-mode="expert">All groups exceeded the 2.51 criterion and were interpreted as Strongly Agree. Means are kept per group because each covers different characteristics; they are not pooled or ranked. One of the five deutan respondents was clinically confirmed; four qualified by online screening and self-report. Human recognition accuracy was not measured.</p>
+
+  <div class="note warn">
+    <p class="kicker">Slower than planned</p>
+    <p style="margin:0">One recorded single-image run took 25,065 ms, about 25 seconds, against a target of under 5 seconds. The thesis lists processing time as a refinement priority.</p>
+  </div>
+  <p style="font-size:.85em;opacity:.75">Source: ACRA thesis manuscript, Chapters 4 and 5 (Our Lady of Fatima University, College of Computer Studies, 2026).</p>
 
     </div>
   </div>
@@ -675,7 +743,7 @@
 
 <section class="panel-sec" id="pipeline">
 <div class="console">
-  <div class="console-head"><span class="step-no">02</span><span class="caps">How it works</span></div>
+  <div class="console-head"><span class="step-no">03</span><span class="caps">How it works</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">Find the colours that clash, then move them apart</h2>
@@ -712,7 +780,7 @@
 
 <section class="panel-sec" id="detector">
 <div class="console">
-  <div class="console-head"><span class="step-no">03</span><span class="caps">The detector</span></div>
+  <div class="console-head"><span class="step-no">04</span><span class="caps">The detector</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">Five kinds of thing worth looking at</h2>
@@ -747,7 +815,7 @@
 
 <section class="panel-sec" id="labels">
 <div class="console">
-  <div class="console-head"><span class="step-no">04</span><span class="caps">What moved the score</span></div>
+  <div class="console-head"><span class="step-no">05</span><span class="caps">What moved the score</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">Better labels did more than every training trick</h2>
@@ -789,7 +857,7 @@
 
 <section class="panel-sec" id="bench">
 <div class="console">
-  <div class="console-head"><span class="step-no">05</span><span class="caps">The test that leaked</span></div>
+  <div class="console-head"><span class="step-no">06</span><span class="caps">The test that leaked</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">Checking the exam turned up the answers</h2>
@@ -829,7 +897,7 @@
 
 <section class="panel-sec" id="people">
 <div class="console">
-  <div class="console-head"><span class="step-no">06</span><span class="caps">Leaving people alone</span></div>
+  <div class="console-head"><span class="step-no">07</span><span class="caps">Leaving people alone</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">A person's skin should come out exactly as it went in</h2>
@@ -858,7 +926,7 @@
 
 <section class="panel-sec" id="limits">
 <div class="console">
-  <div class="console-head"><span class="step-no">07</span><span class="caps">Tested, and where it stops</span></div>
+  <div class="console-head"><span class="step-no">08</span><span class="caps">Tested, and where it stops</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">What was checked, and what is still open</h2>
@@ -882,8 +950,8 @@
     <li>Only red-green types (deutan and protan) are handled. Blue-yellow deficiency is not supported.</li>
     <li data-mode="plain">The clean test set has 112 pictures, and noise between runs is about 0.01, so small differences mean nothing.</li>
     <li data-mode="expert">112 test images; run-to-run noise about 0.01 mAP50; per-class scores rest on few images.</li>
-    <li data-mode="plain">The thesis measures how much re-encoding reduces clashes, but those end-to-end results are not in the files this page is built from, so no such number is shown here.</li>
-    <li data-mode="expert">The end-to-end conflict-resolution results from the thesis experiments are not in the committed repository files used for this page, so none are reported. The page's numbers are detector numbers.</li>
+    <li data-mode="plain">Re-encoding was scored by simulation on 20 images. Whether colour-blind readers actually read the result better was not tested.</li>
+    <li data-mode="expert">Re-encoding results (section 02) are simulated, on 20 images; 38 new pairs appeared and 9 original pairs stayed unresolved. Human recognition accuracy was not measured.</li>
     <li>Results are stored for 24 hours and then removed. Images need a signed-in owner to be fetched.</li>
   </ul>
 
@@ -894,7 +962,7 @@
 
 <section class="panel-sec" id="run">
 <div class="console">
-  <div class="console-head"><span class="step-no">08</span><span class="caps">Run it</span></div>
+  <div class="console-head"><span class="step-no">09</span><span class="caps">Run it</span></div>
   <div class="console-body">
     <div class="console-side"><div class="side-stick">
     <h2 data-mode="plain">Try it, or start it on your own computer</h2>
