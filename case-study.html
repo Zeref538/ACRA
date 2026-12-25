@@ -5,7 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ACRA: Re-encoding Colours for Colour-Blind Readers</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0c12'/%3E%3Crect width='63' height='63' x='0.5' y='0.5' rx='13.5' fill='none' stroke='%238b5cf6' stroke-opacity='0.45'/%3E%3Ctext x='30' y='45' font-family='ui-monospace, Consolas, monospace' font-size='38' font-weight='700' text-anchor='middle' fill='%23e6edf3'%3Ez%3C/text%3E%3Ccircle cx='47' cy='42' r='4.5' fill='%238b5cf6'/%3E%3C/svg%3E">
-<meta name="description" content="Case study of ACRA, a four-person thesis that finds red-green colour clashes in images and moves them apart for colour-blind readers. Includes the honest detector score (0.675 mAP50 on a clean split) and how a leaking test set was found.">
+<meta name="description" content="Case study of ACRA, a four-person thesis that finds red-green colour clashes in images and moves them apart, and how a leaking test set was found.">
+<link rel="canonical" href="https://zeref538.github.io/ACRA/">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://zeref538.github.io/ACRA/">
+<meta property="og:title" content="ACRA: Re-encoding Colours for Colour-Blind Readers">
+<meta property="og:description" content="Case study of ACRA, a four-person thesis that finds red-green colour clashes in images and moves them apart, and how a leaking test set was found.">
+<meta property="og:image" content="https://zeref538.github.io/ACRA/case-study/img/app.jpg">
+<meta property="og:image:width" content="1150">
+<meta property="og:image:height" content="916">
+<meta property="og:image:alt" content="ACRA single-image analysis: a poster with detection boxes beside its colour-blind view">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"ACRA: Re-encoding Colours for Colour-Blind Readers","description":"Case study of ACRA, a four-person thesis that finds red-green colour clashes in images and moves them apart, and how a leaking test set was found.","url":"https://zeref538.github.io/ACRA/","image":"https://zeref538.github.io/ACRA/case-study/img/app.jpg","inLanguage":"en","author":{"@type":"Person","name":"John Andrei Martinez","url":"https://johnandrei.vercel.app/"},"about":{"@type":"WebApplication","name":"ACRA","url":"https://acra-sandy.vercel.app/"}}</script>
 <style>
   /* Self-hosted (SIL OFL, fonts/OFL.txt): no request to Google Fonts. */
   @font-face { font-family: "Schibsted Grotesk"; font-weight: 400; font-display: swap;
@@ -827,7 +838,7 @@
   <p data-mode="expert">Across the runs v1 to v19 (the single-class run is left out of the chart), every run on the team's labels scored 0.58 to 0.64 mAP50 and every run on the re-annotated labels scored 0.76 to 0.82 on the same old bench. Recipe changes (resolution, batch, schedule, learning rate) moved it by about 0.02.</p>
 
   <figure class="doc-fig">
-    <a href="case-study/img/runs.png" class="fig-open"><img src="case-study/img/runs.png" alt="Bar chart of mAP50 for each training run: grey bars for runs on the team's labels sit between 0.58 and 0.64, plum bars for runs on the re-annotated labels sit between 0.76 and 0.82" loading="lazy"></a>
+    <a href="case-study/img/runs.png" class="fig-open"><img src="case-study/img/runs.png" alt="Bar chart of mAP50 for each training run: grey bars for runs on the team's labels sit between 0.58 and 0.64, plum bars for runs on the re-annotated labels sit between 0.76 and 0.82" width="1839" height="780" loading="lazy"></a>
     <figcaption>mAP50 per run on the old 50-image bench, read from <code>Kaggle/results/ALL_RUNS.md</code>. Absolute values are inflated by the leak described in section 05.</figcaption>
   </figure>
 
@@ -846,7 +857,7 @@
   <p data-mode="expert">About 6x the label noise per image. A second, smaller cause: 4.4 vs 2.5 min/epoch left v23 with 74 epochs against 117, and its stage 1 peaked on its final epoch.</p>
 
   <figure class="doc-fig">
-    <a href="case-study/img/classes.png" class="fig-open"><img src="case-study/img/classes.png" alt="Table of per-class mAP50 for six runs, from v1 on team labels to v19 on re-annotated labels" loading="lazy"></a>
+    <a href="case-study/img/classes.png" class="fig-open"><img src="case-study/img/classes.png" alt="Table of per-class mAP50 for six runs, from v1 on team labels to v19 on re-annotated labels" width="1839" height="520" loading="lazy"></a>
     <figcaption>Per-class mAP50 on the old bench for six of the runs. Source: <code>Kaggle/results/ALL_RUNS.md</code>, Table 2.</figcaption>
   </figure>
 
@@ -869,7 +880,7 @@
   <p data-mode="expert">Measured on filenames on 3 October 2026. The 50-image bench (old <code>acra-drei-v3/test</code>) against <code>acra-mary-andrei-raw</code>: 39 in train, 4 in valid, 7 in test. Leakage inflates scores; a convention gap deflates them, because the answer key's boxes are looser.</p>
 
   <figure class="doc-fig">
-    <a href="case-study/img/bench.png" class="fig-open"><img src="case-study/img/bench.png" alt="Left: a bar showing 39 of the 50 old test images in the training set, 4 in validation and 7 in test. Right: stage 1 and stage 2 mAP50 for runs v75 to v79 on the clean split" loading="lazy"></a>
+    <a href="case-study/img/bench.png" class="fig-open"><img src="case-study/img/bench.png" alt="Left: a bar showing 39 of the 50 old test images in the training set, 4 in validation and 7 in test. Right: stage 1 and stage 2 mAP50 for runs v75 to v79 on the clean split" width="1839" height="700" loading="lazy"></a>
     <figcaption>Left: where the 50 bench images live now, from <code>docs/ANNOTATION-CONVENTION-GAP.md</code>. Right: stage 1 and stage 2 mAP50 on the 112-image clean split, from <code>Kaggle/EXPERIMENT_PLAN.md</code>.</figcaption>
   </figure>
 
