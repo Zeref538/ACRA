@@ -9,15 +9,14 @@
     <meta name="theme-color" content="#04071c" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
 
-    <!-- The title and description below are the HOME page's. Every other public
-         page overwrites them from useSeo() in src/hooks/useSeo.js, because this
-         is a single-page app: one index.html serves every route.
+    <!-- The title and description below are the HOME page's. In the browser
+         every other public page overwrites them from useSeo() in
+         src/hooks/useSeo.js.
 
-         Google runs JavaScript, so it sees the per-page values. Facebook,
-         Twitter/X, LinkedIn and Messenger do NOT: they read the raw HTML and
-         stop. That is why the og: tags here are deliberately generic to the
-         whole site rather than describing the sign-in page specifically -- a
-         shared link of any ACRA page previews as ACRA. -->
+         Facebook, Twitter/X, LinkedIn and Messenger read the raw HTML and stop.
+         For them scripts/build-pages.mjs writes /about, /privacy and /terms as
+         their own files with their own tags. Every other route gets this file,
+         so the og: tags here describe the whole site. -->
     <title>ACRA | Color Accessibility</title>
     <meta
       name="description"
@@ -115,6 +114,18 @@
     </script>
   </head>
   <body>
+    <!-- What a visitor or crawler without JavaScript gets. build-pages.mjs
+         puts the page's own text here for /about, /privacy and /terms. -->
+    <noscript>
+      <h1>ACRA: colour blind friendly images</h1>
+      <p>ACRA finds red-green colour clashes in posters, charts and signs, then shifts the colours apart so readers with deuteranomaly or deuteranopia can tell them apart. It is free, and it is an undergraduate thesis project at Our Lady of Fatima University.</p>
+      <p>The app needs JavaScript. Please turn it on to analyse an image.</p>
+      <ul>
+        <li><a href="/about">How it works and who built it</a></li>
+        <li><a href="/privacy">Privacy Policy</a></li>
+        <li><a href="/terms">Terms of Use</a></li>
+      </ul>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

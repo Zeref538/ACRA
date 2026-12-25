@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/prepare-device-runtime.mjs && node scripts/build-sitemap.mjs && vite build && node scripts/build-offline.mjs",
+    "build": "node scripts/prepare-device-runtime.mjs && node scripts/build-sitemap.mjs && vite build && node scripts/build-pages.mjs && node scripts/build-offline.mjs",
     "preview": "vite preview",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",

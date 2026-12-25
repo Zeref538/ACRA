@@ -8,9 +8,9 @@ import { useEffect } from 'react'
 //
 // WHAT THIS DOES AND DOES NOT REACH. Google runs the page's JavaScript before
 // indexing, so it sees whatever these set. Facebook, Twitter/X, LinkedIn and
-// Messenger do not run JavaScript -- they read the raw HTML and stop. So the
-// og: tags in index.html stay put and describe the site as a whole, and these
-// per-page values are for search engines only.
+// Messenger do not run JavaScript -- they read the raw HTML and stop. For them
+// scripts/build-pages.mjs reads these same values at build time and writes them
+// into the raw HTML of /about, /privacy and /terms.
 //
 // The canonical matters more than it looks. Vercel will serve the same app at
 // a preview domain and at acra-sandy.vercel.app, and Google treats two URLs
